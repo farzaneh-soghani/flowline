@@ -62,14 +62,14 @@ FlowLine folgt einer **monolithischen Full-Stack-Architektur mit Server-Side Ren
 
 ## 🛠️ Verwendete Technologien (Tech Stack)
 * **Backend:** Python, Flask, Flask-SQLAlchemy, Flask-Login, Flask-Mail, Flask-Babel, Itsdangerous, Werkzeug (Passwort-Hashing mit `scrypt`)
-* **Datenbank:** SQLite (für die lokale Entwicklung) / PostgreSQL über **Neon (Serverless Cloud für die Production-Umgebung)**
+* **Datenbank:** SQLite (für die lokale Entwicklung) / PostgreSQL über **Neon (Serverless Cloud-Datenbank-Plattform für die Production-Umgebung)**
 * **E-Mail-Dienst:** 
   * *Entwicklung:* Gmail SMTP (TLS/SSL)
   * *Production:* Brevo API  (E-Mail-Versand HTTP-basiert, um blockierte SMTP-Ports in der Render-Service-Umgebung zu umgehen)
 * **Frontend:** HTML5, CSS3, Jinja2 Templates, Alpine.js (interaktive UI & Sprachumschalter mit Flaggen), SVG-Grafiken & Splash-Screen.
 * **Datenbank:** SQLite / PostgreSQL
 * **PDF-Generierung:** ReportLab (`io.BytesIO`)
-* **Testing & DevOps:** Render (Cloud-Hosting), GitHub Actions (CI/CD), Pytest
+* **Testing & DevOps:** Render (Cloud-Hosting-Plattform), GitHub Actions (CI/CD), Pytest
 
 ---
 
