@@ -230,6 +230,23 @@ class Job(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
 
 
+class ProcessedN8nMessage(db.Model):
+    """Idempotenz-Protokoll für n8n-Webhooks (neue Tabelle, keine Änderung an Job)."""
+
+    __tablename__ = "processed_n8n_message"
+
+    id = db.Column(db.Integer, primary_key=True)
+    message_id = db.Column(db.String(255), unique=True, nullable=False, index=True)
+    job_id = db.Column(db.Integer, db.ForeignKey("job.id"), nullable=True)
+    action = db.Column(db.String(80), nullable=False)
+
+
+# n8n-API unter /api/v1 (Blueprint; Import nach den Modellen wegen zyklischer Abhängigkeit)
+from api_n8n import n8n_bp  # noqa: E402
+
+app.register_blueprint(n8n_bp, url_prefix="/api/v1")
+
+
 # --- USER LOADER & DATENBANK-INITIALISIERUNG ---
 @login_manager.user_loader
 def load_user(user_id):
