@@ -386,17 +386,36 @@ def logout():
 
 
 # --- KONTO: KONTO LÖSCHEN ---
-@app.route('/delete-account', methods=['POST', 'GET'])
+@app.route('/delete-account', methods=['POST'])
 @login_required
 def delete_account():
     """:ark:
     Route zum Löschen des aktuellen Benutzerkontos.
+    - Löscht zugehörige n8n-Protokolle und Bewerbungen des Benutzers
     - Löscht den Benutzerdatensatz aus der Datenbank
     - Beendet die aktive Sitzung (Logout)
     - Zeigt eine Erfolgsmeldung an und leitet zur Startseite weiter
     """
-    db.session.delete(current_user)
-    db.session.commit()
+    user = db.session.get(User, current_user.id)
+    if user is None:
+        logout_user()
+        return redirect(url_for('index'))
+
+    try:
+        job_ids = [job.id for job in Job.query.filter_by(user_id=user.id).all()]
+        if job_ids:
+            ProcessedN8nMessage.query.filter(
+                ProcessedN8nMessage.job_id.in_(job_ids)
+            ).update({"job_id": None}, synchronize_session=False)
+            Job.query.filter_by(user_id=user.id).delete(synchronize_session=False)
+
+        db.session.delete(user)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        flash(_('❌ Konto konnte nicht gelöscht werden.'), 'error')
+        return redirect(url_for('index'))
+
     logout_user()
     flash(_('Dein Konto wurde erfolgreich gelöscht.'), 'success')
     return redirect(url_for('index'))
@@ -816,7 +835,7 @@ def stats():
     total = len(jobs)
 
     # Ermittelt die Anzahl der offenen Bewerbungen
-    offen = len([j for j in jobs if j.status.lower() == "offen"])
+    offen = sum(1 for j in jobs if (j.status or "").strip().lower() == "offen")
 
     # Berechnet den prozentualen Anteil der offenen Bewerbungen (Vermeidung von Division durch Null)
     offen_prozent = round((offen / total * 100), 1) if total > 0 else 0
@@ -962,4 +981,10 @@ if __name__ == "__main__":
     - Ist von der Testabdeckung ausgeschlossen (# pragma: no cover)
     """
     port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port, debug=True)  # pragma: no cover
+    debug_enabled = os.environ.get("FLASK_DEBUG", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    app.run(host="0.0.0.0", port=port, debug=debug_enabled)  # pragma: no cover
