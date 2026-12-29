@@ -178,6 +178,14 @@ class User(UserMixin, db.Model):
     # Verknüpfung zu den Stellenbewerbungen (Eins-zu-viele-Beziehung)
     jobs = db.relationship("Job", backref="owner", lazy=True)
 
+    # 1:1-Verknuepfung zu den E-Mail- und Sync-Einstellungen des Benutzers
+    email_settings = db.relationship(
+        "UserEmailSettings",
+        backref="user",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+
     def set_password(self, password):
         """:ark:
         Generiert und speichert einen sicheren Passwort-Hash.
@@ -230,6 +238,7 @@ class Job(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
 
 
+# --- n8n-Webhook-Protokoll / Deduplizierungs-Modell ---
 class ProcessedN8nMessage(db.Model):
     """Idempotenz-Protokoll für n8n-Webhooks (neue Tabelle, keine Änderung an Job)."""
 
@@ -245,6 +254,45 @@ class ProcessedN8nMessage(db.Model):
 from api_n8n import n8n_bp  # noqa: E402
 
 app.register_blueprint(n8n_bp, url_prefix="/api/v1")
+
+
+# --- E-Mail-Einstellungen-Modell (Opt-in, Forwarding & OAuth) ---
+class UserEmailSettings(db.Model):
+    """Einstellungen fuer Opt-in, Forwarding und OAuth-Sync pro Benutzer."""
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+
+    # Explizites Opt-in (DSGVO)
+    email_sync_enabled = db.Column(db.Boolean, default=False, nullable=False)
+    consent_given_at = db.Column(db.DateTime, nullable=True)
+
+    # Kanal 1: Dedicated Forwarding
+    forwarding_enabled = db.Column(db.Boolean, default=False, nullable=False)
+    inbound_token = db.Column(db.String(64), unique=True, nullable=True, index=True)
+
+    # Kanal 2: OAuth 2.0
+    oauth_provider = db.Column(db.String(32), nullable=True)
+    google_email = db.Column(db.String(120), nullable=True)
+    encrypted_refresh_token = db.Column(db.Text, nullable=True)
+    token_expires_at = db.Column(db.DateTime, nullable=True)
+    oauth_connected_at = db.Column(db.DateTime, nullable=True)
+
+    # Synchronisationsstatus
+    last_synced_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
+    updated_at = db.Column(
+        db.DateTime,
+        server_default=db.func.now(),
+        onupdate=db.func.now(),
+        nullable=False,
+    )
 
 
 # --- USER LOADER & DATENBANK-INITIALISIERUNG ---
