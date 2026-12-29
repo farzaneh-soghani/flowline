@@ -1,8 +1,9 @@
 import os
 import io
 from dotenv import load_dotenv
-from datetime import timedelta, datetime
+from datetime import timedelta, datetime, timezone
 import requests
+from email_security import generate_inbound_token
 
 # Lade Umgebungsvariablen aus der .env-Datei
 load_dotenv()
@@ -431,6 +432,66 @@ def logout():
 
     # Leitet den Benutzer nach dem Logout zur Login-Seite weiter
     return redirect(url_for("login"))
+
+
+# --- EINSTELLUNGEN: E-MAIL & AUTOMATISIERUNG ---
+@app.route("/settings/email", methods=["GET", "POST"])
+@login_required
+def email_settings():
+    """
+    Route für die E-Mail-Einstellungen des angemeldeten Benutzers.
+    - Verwaltet das DSGVO-Opt-in inkl. Zeitstempel (consent_given_at)
+    - Erzeugt oder rotiert das Forwarding-Token (generate_inbound_token)
+    - Zeigt den OAuth-Status an und erlaubt das Trennen der Google-Verbindung
+    """
+    settings = UserEmailSettings.query.filter_by(user_id=current_user.id).first()
+    if settings is None:
+        settings = UserEmailSettings(user_id=current_user.id)
+        db.session.add(settings)
+        db.session.commit()
+
+    if request.method == "POST":
+        action = request.form.get("action", "save")
+
+        if action == "rotate_token":
+            # Altes Token wird durch ein neues, nicht erratbares Token ersetzt
+            settings.inbound_token = generate_inbound_token()
+            settings.forwarding_enabled = True
+            db.session.commit()
+            flash("Neues Forwarding-Token wurde erstellt.", "success")
+            return redirect(url_for("email_settings"))
+
+        if action == "disconnect_oauth":
+            # OAuth-Verbindung und verschluesseltes Refresh-Token entfernen (DSGVO)
+            settings.oauth_provider = None
+            settings.google_email = None
+            settings.encrypted_refresh_token = None
+            settings.token_expires_at = None
+            settings.oauth_connected_at = None
+            db.session.commit()
+            flash("Google-Verbindung wurde getrennt.", "info")
+            return redirect(url_for("email_settings"))
+
+        # Opt-in und Forwarding regulär speichern
+        sync_enabled = request.form.get("email_sync_enabled") == "on"
+        forwarding_enabled = request.form.get("forwarding_enabled") == "on"
+
+        if sync_enabled and not settings.email_sync_enabled:
+            settings.consent_given_at = datetime.now(timezone.utc)
+        elif not sync_enabled:
+            settings.consent_given_at = None
+
+        settings.email_sync_enabled = sync_enabled
+        settings.forwarding_enabled = forwarding_enabled
+
+        if forwarding_enabled and not settings.inbound_token:
+            settings.inbound_token = generate_inbound_token()
+
+        db.session.commit()
+        flash("E-Mail-Einstellungen wurden gespeichert.", "success")
+        return redirect(url_for("email_settings"))
+
+    return render_template("email_settings.html", settings=settings)
 
 
 # --- KONTO: KONTO LÖSCHEN ---
