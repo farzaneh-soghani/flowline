@@ -7,6 +7,8 @@ import pytest
 from app import app, db, User, UserEmailSettings
 from email_security import encrypt_token
 
+from cryptography.fernet import Fernet
+
 
 @pytest.fixture
 def client():
@@ -42,6 +44,12 @@ def auth_user(client):
         sess["_fresh"] = True
 
     return user
+
+
+def test_disconnect_oauth_clears_provider_and_encrypted_token(
+    client, monkeypatch
+):
+    monkeypatch.setenv("TOKEN_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
 
 def test_email_settings_requires_login(client):
