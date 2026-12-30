@@ -699,3 +699,144 @@ button:active,
 [class^="btn-"]:active {
     transform: translateY(1px) !important;
 }
+
+/* ==========================================================================
+   E-Mail-Einstellungen (DSGVO, Forwarding & OAuth)
+   ========================================================================== */
+   .email-settings-page {
+    max-width: 780px;
+    margin: 24px auto;
+    padding: 0 4px;
+}
+
+.email-settings-header h1 {
+    margin: 0 0 8px 0;
+    font-size: 1.65rem;
+    color: var(--text-main);
+}
+
+.email-settings-header p {
+    margin: 0 0 20px 0;
+    color: var(--text-muted);
+    line-height: 1.5;
+}
+
+.email-card {
+    background: #f1f6f9;
+    border: 1.5px solid var(--border-color);
+    border-radius: 12px;
+    padding: 20px 22px;
+    margin-bottom: 18px;
+    box-shadow: inset 1px 4px 10px rgba(0, 0, 0, 0.05),
+                inset -1px -1px 3px rgba(255, 255, 255, 0.8);
+}
+
+.email-card h2 {
+    margin: 0 0 16px 0;
+    font-size: 1.15rem;
+    color: var(--text-main);
+}
+
+.email-toggle-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.email-toggle-row input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 auto;
+    margin-top: 2px;
+}
+
+.email-toggle-label {
+    font-weight: 600;
+    color: var(--text-main);
+    cursor: pointer;
+}
+
+.email-help-text {
+    margin-top: 4px;
+    font-size: 0.88rem;
+    color: var(--text-muted);
+    line-height: 1.45;
+}
+
+.email-consent-badge {
+    display: inline-block;
+    margin-top: 6px;
+    color: #155724;
+    background: #d4edda;
+    border: 1px solid #c3e6cb;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 0.82rem;
+}
+
+.email-divider {
+    border: 0;
+    border-top: 1px solid var(--border-color);
+    margin: 16px 0;
+}
+
+.email-token-group {
+    display: flex;
+    gap: 10px;
+    align-items: stretch;
+    margin-top: 8px;
+}
+
+.email-token-input {
+    flex: 1;
+    height: 42px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.88rem;
+    background: #ffffff;
+}
+
+.email-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+}
+
+.btn-danger-outline {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 40px;
+    padding: 0 16px;
+    border-radius: 8px;
+    border: 1.5px solid #fecaca;
+    background: #fef2f2;
+    color: var(--danger-color);
+    font-weight: 600;
+    font-size: 0.92rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.btn-danger-outline:hover {
+    background: var(--danger-color);
+    color: #ffffff;
+    border-color: transparent;
+}
+
+@media (max-width: 768px) {
+    .email-card {
+        padding: 16px;
+    }
+
+    .email-token-group {
+        flex-direction: column;
+    }
+
+    .email-actions .btn-primary,
+    .email-actions .btn-secondary,
+    .btn-danger-outline {
+        width: 100%;
+    }
+}

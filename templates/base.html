@@ -166,6 +166,17 @@
                             {{ current_user.email }}
                         </div>
 
+                        <a href="{{ url_for('email_settings') }}"
+                        style="display: flex; align-items: center; gap: 8px; padding: 10px 14px; text-decoration: none; color: #1e293b; font-size: 14px; transition: background 0.2s;"
+                        onmouseover="this.style.background='#f8fafc'"
+                        onmouseout="this.style.background='transparent'">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path d="M16 12a4 4 0 10-8 0 4 4 0 008 0z"></path>
+                                <path d="M16 12v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9 2.5 2.5 0 000-5z"></path>
+                            </svg>
+                            <span>{{ _('E-Mail-Einstellungen') }}</span>
+                        </a>
+
                         <!-- Abmelden-Option -->
                         <a href="{{ url_for('logout') }}" style="display: flex; align-items: center; gap: 8px; padding: 10px 14px; text-decoration: none; color: #1e293b; font-size: 14px; transition: background 0.2s;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='transparent'">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>

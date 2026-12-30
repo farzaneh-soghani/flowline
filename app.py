@@ -1,8 +1,9 @@
 import os
 import io
 from dotenv import load_dotenv
-from datetime import timedelta, datetime
+from datetime import timedelta, datetime, timezone
 import requests
+from email_security import generate_inbound_token
 
 # Lade Umgebungsvariablen aus der .env-Datei
 load_dotenv()
@@ -178,6 +179,14 @@ class User(UserMixin, db.Model):
     # Verknüpfung zu den Stellenbewerbungen (Eins-zu-viele-Beziehung)
     jobs = db.relationship("Job", backref="owner", lazy=True)
 
+    # 1:1-Verknuepfung zu den E-Mail- und Sync-Einstellungen des Benutzers
+    email_settings = db.relationship(
+        "UserEmailSettings",
+        backref="user",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+
     def set_password(self, password):
         """:ark:
         Generiert und speichert einen sicheren Passwort-Hash.
@@ -230,6 +239,7 @@ class Job(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
 
 
+# --- n8n-Webhook-Protokoll / Deduplizierungs-Modell ---
 class ProcessedN8nMessage(db.Model):
     """Idempotenz-Protokoll für n8n-Webhooks (neue Tabelle, keine Änderung an Job)."""
 
@@ -245,6 +255,45 @@ class ProcessedN8nMessage(db.Model):
 from api_n8n import n8n_bp  # noqa: E402
 
 app.register_blueprint(n8n_bp, url_prefix="/api/v1")
+
+
+# --- E-Mail-Einstellungen-Modell (Opt-in, Forwarding & OAuth) ---
+class UserEmailSettings(db.Model):
+    """Einstellungen fuer Opt-in, Forwarding und OAuth-Sync pro Benutzer."""
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+
+    # Explizites Opt-in (DSGVO)
+    email_sync_enabled = db.Column(db.Boolean, default=False, nullable=False)
+    consent_given_at = db.Column(db.DateTime, nullable=True)
+
+    # Kanal 1: Dedicated Forwarding
+    forwarding_enabled = db.Column(db.Boolean, default=False, nullable=False)
+    inbound_token = db.Column(db.String(64), unique=True, nullable=True, index=True)
+
+    # Kanal 2: OAuth 2.0
+    oauth_provider = db.Column(db.String(32), nullable=True)
+    google_email = db.Column(db.String(120), nullable=True)
+    encrypted_refresh_token = db.Column(db.Text, nullable=True)
+    token_expires_at = db.Column(db.DateTime, nullable=True)
+    oauth_connected_at = db.Column(db.DateTime, nullable=True)
+
+    # Synchronisationsstatus
+    last_synced_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
+    updated_at = db.Column(
+        db.DateTime,
+        server_default=db.func.now(),
+        onupdate=db.func.now(),
+        nullable=False,
+    )
 
 
 # --- USER LOADER & DATENBANK-INITIALISIERUNG ---
@@ -383,6 +432,66 @@ def logout():
 
     # Leitet den Benutzer nach dem Logout zur Login-Seite weiter
     return redirect(url_for("login"))
+
+
+# --- EINSTELLUNGEN: E-MAIL & AUTOMATISIERUNG ---
+@app.route("/settings/email", methods=["GET", "POST"])
+@login_required
+def email_settings():
+    """
+    Route für die E-Mail-Einstellungen des angemeldeten Benutzers.
+    - Verwaltet das DSGVO-Opt-in inkl. Zeitstempel (consent_given_at)
+    - Erzeugt oder rotiert das Forwarding-Token (generate_inbound_token)
+    - Zeigt den OAuth-Status an und erlaubt das Trennen der Google-Verbindung
+    """
+    settings = UserEmailSettings.query.filter_by(user_id=current_user.id).first()
+    if settings is None:
+        settings = UserEmailSettings(user_id=current_user.id)
+        db.session.add(settings)
+        db.session.commit()
+
+    if request.method == "POST":
+        action = request.form.get("action", "save")
+
+        if action == "rotate_token":
+            # Altes Token wird durch ein neues, nicht erratbares Token ersetzt
+            settings.inbound_token = generate_inbound_token()
+            settings.forwarding_enabled = True
+            db.session.commit()
+            flash("Neues Forwarding-Token wurde erstellt.", "success")
+            return redirect(url_for("email_settings"))
+
+        if action == "disconnect_oauth":
+            # OAuth-Verbindung und verschluesseltes Refresh-Token entfernen (DSGVO)
+            settings.oauth_provider = None
+            settings.google_email = None
+            settings.encrypted_refresh_token = None
+            settings.token_expires_at = None
+            settings.oauth_connected_at = None
+            db.session.commit()
+            flash("Google-Verbindung wurde getrennt.", "info")
+            return redirect(url_for("email_settings"))
+
+        # Opt-in und Forwarding regulär speichern
+        sync_enabled = request.form.get("email_sync_enabled") == "on"
+        forwarding_enabled = request.form.get("forwarding_enabled") == "on"
+
+        if sync_enabled and not settings.email_sync_enabled:
+            settings.consent_given_at = datetime.now(timezone.utc)
+        elif not sync_enabled:
+            settings.consent_given_at = None
+
+        settings.email_sync_enabled = sync_enabled
+        settings.forwarding_enabled = forwarding_enabled
+
+        if forwarding_enabled and not settings.inbound_token:
+            settings.inbound_token = generate_inbound_token()
+
+        db.session.commit()
+        flash("E-Mail-Einstellungen wurden gespeichert.", "success")
+        return redirect(url_for("email_settings"))
+
+    return render_template("email_settings.html", settings=settings)
 
 
 # --- KONTO: KONTO LÖSCHEN ---

@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="email-settings-page">
+    <div class="email-settings-header">
+        <h1>E-Mail-Einstellungen</h1>
+        <p>
+            Verwalten Sie hier Ihre Einwilligung zur E-Mail-Synchronisierung (DSGVO),
+            Ihr persönliches Forwarding-Token sowie den Status Ihrer Google-Verbindung.
+        </p>
+    </div>
+
+    <!-- Hauptformular: DSGVO Opt-in & Forwarding -->
+    <form method="POST" action="{{ url_for('email_settings') }}" class="email-card">
+        <h2>1. Einwilligung &amp; Weiterleitung (Forwarding)</h2>
+
+        <!-- DSGVO Opt-in -->
+        <div class="email-toggle-row">
+            <input type="checkbox"
+                   id="email_sync_enabled"
+                   name="email_sync_enabled"
+                   {% if settings.email_sync_enabled %}checked{% endif %}>
+            <div>
+                <label class="email-toggle-label" for="email_sync_enabled">
+                    E-Mail-Synchronisierung aktivieren (DSGVO Opt-in)
+                </label>
+                <div class="email-help-text">
+                    Ich willige ein, dass weitergeleitete oder verbundene Bewerbungs-E-Mails
+                    automatisch ausgewertet werden dürfen.
+                    {% if settings.consent_given_at %}
+                        <br>
+                        <span class="email-consent-badge">
+                            Einwilligung erteilt am: {{ settings.consent_given_at.strftime('%d.%m.%Y %H:%M') }} UTC
+                        </span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <hr class="email-divider">
+
+        <!-- Forwarding aktivieren -->
+        <div class="email-toggle-row">
+            <input type="checkbox"
+                   id="forwarding_enabled"
+                   name="forwarding_enabled"
+                   {% if settings.forwarding_enabled %}checked{% endif %}>
+            <div>
+                <label class="email-toggle-label" for="forwarding_enabled">
+                    E-Mail-Forwarding aktivieren
+                </label>
+            </div>
+        </div>
+
+        <!-- Token-Anzeige & Rotation -->
+        <div style="margin-bottom: 12px;">
+            <label for="inbound_token">Ihr persönliches Forwarding-Token</label>
+            <div class="email-token-group">
+                <input type="text"
+                       class="email-token-input"
+                       id="inbound_token"
+                       value="{{ settings.inbound_token or 'Noch kein Token erzeugt' }}"
+                       readonly>
+                <button type="submit"
+                        name="action"
+                        value="rotate_token"
+                        class="btn-secondary">
+                    Token neu erzeugen
+                </button>
+            </div>
+            <div class="email-help-text">
+                Beim Erzeugen eines neuen Tokens wird das bisherige Token sofort ungültig.
+            </div>
+        </div>
+
+        <div class="email-actions">
+            <button type="submit" name="action" value="save" class="btn-primary">
+                Einstellungen speichern
+            </button>
+        </div>
+    </form>
+
+    <!-- OAuth-Status (Vorbereitung für Google OAuth 2.0) -->
+    <div class="email-card">
+        <h2>2. Google-Konto (OAuth 2.0)</h2>
+
+        {% if settings.oauth_provider and settings.encrypted_refresh_token %}
+            <p style="color: #155724; margin: 0 0 6px 0;">
+                Verbunden mit: <strong>{{ settings.google_email or 'Google-Konto' }}</strong>
+            </p>
+            {% if settings.oauth_connected_at %}
+                <p class="email-help-text" style="margin-bottom: 12px;">
+                    Verbunden am: {{ settings.oauth_connected_at.strftime('%d.%m.%Y %H:%M') }} UTC
+                </p>
+            {% endif %}
+            <form method="POST" action="{{ url_for('email_settings') }}">
+                <button type="submit"
+                        name="action"
+                        value="disconnect_oauth"
+                        class="btn-danger-outline">
+                    Google-Verbindung trennen
+                </button>
+            </form>
+        {% else %}
+            <p class="email-help-text" style="margin: 0;">
+                Derzeit ist kein Google-Konto verbunden. Die OAuth-2.0-Anbindung wird in der nächsten Ausbaustufe aktiviert.
+            </p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
