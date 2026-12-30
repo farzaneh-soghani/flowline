@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 from datetime import timedelta, datetime, timezone
 import requests
 from email_security import generate_inbound_token
+from sqlalchemy.exc import IntegrityError
 
 # Lade Umgebungsvariablen aus der .env-Datei
 load_dotenv()
@@ -516,7 +517,8 @@ def inbound_forwarding_webhook():
 
     - Authentifiziert den Benutzer ueber inbound_token (kein Token im Query-String)
     - Prueft DSGVO-Opt-in (email_sync_enabled) und forwarding_enabled
-    - Verhindert doppelte Verarbeitung ueber message_id (falls vorhanden)
+    - Validiert den Payload vor der Feldextraktion
+    - Verhindert doppelte Verarbeitung ueber message_id (inkl. Race-Condition-Schutz)
     - Legt einen neuen Job-Eintrag mit status="needs_review" zur Pruefung an
     """
     token = _extract_inbound_token()
@@ -537,20 +539,29 @@ def inbound_forwarding_webhook():
         return jsonify({"error": "forwarding_disabled"}), 403
 
     payload = request.get_json(silent=True) or {}
-    message_id = (payload.get("message_id") or "").strip() or None
-    firma = (payload.get("firma") or payload.get("from") or payload.get("sender") or "Unbekannt").strip()[:100]
-    position = (payload.get("position") or payload.get("subject") or "Eingehende E-Mail").strip()[:100]
-    body_text = (payload.get("text") or payload.get("body") or "").strip()
-
+    # Leeren Payload frueh abfangen, bevor Felder extrahiert werden
     if not payload:
         return jsonify({"error": "empty_payload"}), 400
 
-    # Idempotenz: bereits verarbeitete Nachricht nicht doppelt anlegen
+    message_id = (payload.get("message_id") or "").strip() or None
+    firma = (
+        payload.get("firma")
+        or payload.get("from")
+        or payload.get("sender")
+        or "Unbekannt"
+    ).strip()[:100]
+    position = (
+        payload.get("position")
+        or payload.get("subject")
+        or "Eingehende E-Mail"
+    ).strip()[:100]
+    body_text = (payload.get("text") or payload.get("body") or "").strip()
+
+    # Idempotenz: bereits verarbeitete Nachricht vor dem Anlegen eines Jobs abfangen
     if message_id and "ProcessedN8nMessage" in globals():
         existing = ProcessedN8nMessage.query.filter_by(message_id=message_id).first()
         if existing is not None:
             return jsonify({"status": "duplicate", "message_id": message_id}), 200
-        db.session.add(ProcessedN8nMessage(message_id=message_id))
 
     note_parts = ["Quelle: Inbound Forwarding (zur Pruefung vorgemerkt)"]
     if message_id:
@@ -567,9 +578,28 @@ def inbound_forwarding_webhook():
         notes="\n".join(note_parts),
     )
     db.session.add(draft_job)
+    # Primaerschluessel vor dem Commit beziehen, damit job_id im Tracking verfuegbar ist
+    db.session.flush()
+
+    if message_id and "ProcessedN8nMessage" in globals():
+        db.session.add(
+            ProcessedN8nMessage(
+                message_id=message_id,
+                job_id=draft_job.id,
+                action="forwarding_needs_review",
+            )
+        )
 
     settings.last_synced_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    db.session.commit()
+
+    try:
+        db.session.commit()
+    except IntegrityError:
+        # Schutz bei gleichzeitigen Anfragen mit derselben message_id (Race Condition)
+        db.session.rollback()
+        if message_id:
+            return jsonify({"status": "duplicate", "message_id": message_id}), 200
+        return jsonify({"error": "conflict"}), 409
 
     return jsonify(
         {

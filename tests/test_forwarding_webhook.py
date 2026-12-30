@@ -109,3 +109,32 @@ def test_forwarding_creates_needs_review_job_for_owner(client):
 
     db.session.refresh(settings)
     assert settings.last_synced_at is not None
+
+
+def test_forwarding_duplicate_message_id_is_idempotent(client):
+    """Doppelte message_id liefert 200 (duplicate) und legt keinen zweiten Job an."""
+    user, _ = _create_user_with_settings("dup@example.com", token="tok-dup")
+    payload = {
+        "message_id": "msg-dup-1",
+        "firma": "Beispiel GmbH",
+        "position": "Backend Developer",
+        "text": "Eingangsbestaetigung",
+    }
+
+    first = client.post(
+        "/api/inbound/forwarding",
+        headers={"X-Inbound-Token": "tok-dup"},
+        json=payload,
+    )
+    assert first.status_code == 202
+
+    second = client.post(
+        "/api/inbound/forwarding",
+        headers={"X-Inbound-Token": "tok-dup"},
+        json=payload,
+    )
+    assert second.status_code == 200
+    assert second.get_json()["status"] == "duplicate"
+
+    jobs = Job.query.filter_by(user_id=user.id).all()
+    assert len(jobs) == 1
