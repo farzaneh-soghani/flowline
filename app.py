@@ -1,5 +1,6 @@
 import os
 import io
+import hmac
 from dotenv import load_dotenv
 from datetime import timedelta, datetime, timezone
 import requests
@@ -10,6 +11,7 @@ load_dotenv()
 
 from flask import (
     Flask,
+    jsonify,
     render_template,
     request,
     redirect,
@@ -159,6 +161,18 @@ def get_locale():
 
 # Initialisierung von Flask-Babel mit der benutzerdefinierten Funktion zur Sprachauswahl
 babel = Babel(app, locale_selector=get_locale)
+
+# --- HILFSFUNKTION: INBOUND-TOKEN AUS HEADER LESEN ---
+def _extract_inbound_token() -> str:
+    """Liest das Inbound-Token bevorzugt aus X-Inbound-Token oder Bearer-Header."""
+    token = (request.headers.get("X-Inbound-Token") or "").strip()
+    if token:
+        return token
+
+    auth_header = (request.headers.get("Authorization") or "").strip()
+    if auth_header.lower().startswith("bearer "):
+        return auth_header[7:].strip()
+    return ""
 
 # --- DATENBANK-MODELLE ---
 class User(UserMixin, db.Model):
@@ -492,6 +506,78 @@ def email_settings():
         return redirect(url_for("email_settings"))
 
     return render_template("email_settings.html", settings=settings)
+
+
+# --- INBOUND-WEBHOOK: E-MAIL-WEITERLEITUNG (FORWARDING) ---
+@app.post("/api/inbound/forwarding")
+def inbound_forwarding_webhook():
+    """
+    Verarbeitet eingehende weitergeleitete E-Mails multi-user-faehig.
+
+    - Authentifiziert den Benutzer ueber inbound_token (kein Token im Query-String)
+    - Prueft DSGVO-Opt-in (email_sync_enabled) und forwarding_enabled
+    - Verhindert doppelte Verarbeitung ueber message_id (falls vorhanden)
+    - Legt einen neuen Job-Eintrag mit status="needs_review" zur Pruefung an
+    """
+    token = _extract_inbound_token()
+    if not token:
+        return jsonify({"error": "missing_token"}), 401
+
+    settings = UserEmailSettings.query.filter_by(inbound_token=token).first()
+    if settings is None or not settings.inbound_token:
+        return jsonify({"error": "invalid_token"}), 401
+
+    if not hmac.compare_digest(settings.inbound_token, token):
+        return jsonify({"error": "invalid_token"}), 401
+
+    if not settings.email_sync_enabled:
+        return jsonify({"error": "consent_required"}), 403
+
+    if not settings.forwarding_enabled:
+        return jsonify({"error": "forwarding_disabled"}), 403
+
+    payload = request.get_json(silent=True) or {}
+    message_id = (payload.get("message_id") or "").strip() or None
+    firma = (payload.get("firma") or payload.get("from") or payload.get("sender") or "Unbekannt").strip()[:100]
+    position = (payload.get("position") or payload.get("subject") or "Eingehende E-Mail").strip()[:100]
+    body_text = (payload.get("text") or payload.get("body") or "").strip()
+
+    if not payload:
+        return jsonify({"error": "empty_payload"}), 400
+
+    # Idempotenz: bereits verarbeitete Nachricht nicht doppelt anlegen
+    if message_id and "ProcessedN8nMessage" in globals():
+        existing = ProcessedN8nMessage.query.filter_by(message_id=message_id).first()
+        if existing is not None:
+            return jsonify({"status": "duplicate", "message_id": message_id}), 200
+        db.session.add(ProcessedN8nMessage(message_id=message_id))
+
+    note_parts = ["Quelle: Inbound Forwarding (zur Pruefung vorgemerkt)"]
+    if message_id:
+        note_parts.append(f"Message-ID: {message_id}")
+    if body_text:
+        note_parts.append(body_text[:1500])
+
+    draft_job = Job(
+        user_id=settings.user_id,
+        firma=firma or "Unbekannt",
+        position=position or "Eingehende E-Mail",
+        status="needs_review",
+        datum=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        notes="\n".join(note_parts),
+    )
+    db.session.add(draft_job)
+
+    settings.last_synced_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.session.commit()
+
+    return jsonify(
+        {
+            "status": "queued_for_review",
+            "job_id": draft_job.id,
+            "review_status": "needs_review",
+        }
+    ), 202
 
 
 # --- KONTO: KONTO LÖSCHEN ---
