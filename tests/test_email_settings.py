@@ -2,22 +2,24 @@
 """Integrationstests fuer die Route /settings/email (Opt-in, Token-Rotation, OAuth)."""
 
 from datetime import datetime, timezone
+from cryptography.fernet import Fernet
 import pytest
 
 from app import app, db, User, UserEmailSettings
 from email_security import encrypt_token
 
-from cryptography.fernet import Fernet
-
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
     """Stellt einen isolierten Flask-Testclient mit In-Memory-SQLite bereit."""
+    valid_fernet_key = Fernet.generate_key().decode("utf-8")
+    monkeypatch.setenv("TOKEN_ENCRYPTION_KEY", valid_fernet_key)
+
     app.config.update(
         TESTING=True,
         SQLALCHEMY_DATABASE_URI="sqlite:///:memory:",
         WTF_CSRF_ENABLED=False,
-        TOKEN_ENCRYPTION_KEY="test-key-for-email-settings-tests",
+        TOKEN_ENCRYPTION_KEY=valid_fernet_key,
     )
     with app.app_context():
         db.create_all()
@@ -46,12 +48,6 @@ def auth_user(client):
     return user
 
 
-def test_disconnect_oauth_clears_provider_and_encrypted_token(
-    client, monkeypatch
-):
-    monkeypatch.setenv("TOKEN_ENCRYPTION_KEY", Fernet.generate_key().decode())
-
-
 def test_email_settings_requires_login(client):
     """Nicht angemeldete Nutzer werden auf /login umgeleitet."""
     response = client.get("/settings/email", follow_redirects=False)
@@ -72,7 +68,6 @@ def test_email_settings_get_creates_default_record(client, auth_user):
 
 def test_opt_in_enable_and_revoke_updates_consent_timestamp(client, auth_user):
     """Aktivieren des DSGVO-Opt-ins setzt consent_given_at, Deaktivieren loescht es."""
-    # Opt-in aktivieren
     res_enable = client.post(
         "/settings/email",
         data={"action": "save", "email_sync_enabled": "on"},
@@ -84,7 +79,6 @@ def test_opt_in_enable_and_revoke_updates_consent_timestamp(client, auth_user):
     assert settings.email_sync_enabled is True
     assert settings.consent_given_at is not None
 
-    # Opt-in wieder widerrufen
     res_disable = client.post(
         "/settings/email",
         data={"action": "save"},
@@ -111,7 +105,6 @@ def test_rotate_token_generates_new_token_and_enables_forwarding(client, auth_us
     assert first_token
     assert settings.forwarding_enabled is True
 
-    # Erneute Rotation muss das Token ersetzen
     res_second = client.post(
         "/settings/email",
         data={"action": "rotate_token"},
